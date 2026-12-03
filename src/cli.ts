@@ -39,7 +39,7 @@ program
     .option('-i, --ignore-domains <domains...>', 'List of domains to ignore (e.g., example.com)')
     .option('--include-comments', 'Also scan commented-out lines for URLs')
     .option('--include-non-fqdn', 'Include non-fully qualified domain names like "localhost"')
-    .option('-f, --format <format>', 'Output format: table, json, csv, cyclonedx')
+    .option('-f, --format <format>', 'Output format: table, json, csv, cyclonedx, sarif')
     .option('-o, --output <file>', 'Output file path (defaults to stdout)')
     .option('-q, --quiet', 'Run in quiet mode with no console output', false)
     .option('--results-only', 'Show only results, suppressing progress and info messages')
@@ -73,10 +73,11 @@ program
             process.exit(1);
         }
 
-        // Pick the logger from the effective results-only setting, which can come from
-        // either the command line or the configuration file (command line wins). Quiet is
-        // the strongest and always wins.
-        const effectiveResultsOnly = options.resultsOnly ?? config.resultsOnly ?? false;
+        const effectiveFormat: OutputFormat = options.format ?? config.format ?? 'table';
+        const effectiveOutput: string | null = options.output ?? config.output ?? null;
+        // Keep SARIF on stdout parseable by suppressing progress and summary messages.
+        const effectiveResultsOnly =
+            (options.resultsOnly ?? config.resultsOnly ?? false) || (effectiveFormat === 'sarif' && !effectiveOutput);
         const logger = options.quiet ? NullLogger : effectiveResultsOnly ? ResultsOnlyLogger : ConsoleLogger;
 
         try {
@@ -146,11 +147,8 @@ program
             const totalFiles = results.length;
             const totalUrls = results.reduce((sum, r) => sum + r.urls.length, 0);
 
-            // Handle output formatting - format results if we found URLs or if explicitly requested
-            if (totalUrls > 0) {
-                const effectiveFormat = options.format ?? config.format ?? ('table' as OutputFormat);
-                const effectiveOutput = options.output ?? config.output ?? null;
-
+            // Code scanning needs a report even when no URLs were found.
+            if (totalUrls > 0 || effectiveFormat === 'sarif') {
                 const outputFormatter = new OutputFormatter(
                     {
                         format: effectiveFormat,

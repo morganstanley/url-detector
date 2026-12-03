@@ -173,6 +173,41 @@ describe('OutputFormatter CycloneDX output', () => {
     });
 });
 
+describe('OutputFormatter SARIF output', () => {
+    test('reports each URL occurrence with a rule and source location', async () => {
+        const { logger, lines } = captureLogger();
+        const formatter = new OutputFormatter({ format: 'sarif' }, logger);
+        const url = 'https://example.com/api';
+        const first = makeResult(path.join(process.cwd(), 'src', 'app #1.js'), url);
+        const second = makeResult('other.js', url);
+        second.urls[0].line = 3;
+        second.urls[0].column = 8;
+
+        await formatter.formatAndOutput([first, second]);
+        const sarif = JSON.parse(lines.join('\n'));
+
+        expect(sarif.version).toBe('2.1.0');
+        expect(sarif.runs).toHaveLength(1);
+        const [run] = sarif.runs;
+        expect(run.tool.driver.name).toBe('url-detector');
+        expect(run.tool.driver.rules).toHaveLength(1);
+        expect(run.results).toHaveLength(2);
+        for (const result of run.results) {
+            expect(result.ruleId).toBe(run.tool.driver.rules[0].id);
+            expect(result.level).toBe('note');
+            expect(result.message.text).toContain(url);
+        }
+        expect(run.results[0].locations[0].physicalLocation).toEqual({
+            artifactLocation: { uri: 'src/app%20%231.js' },
+            region: { startLine: 1, startColumn: 1 },
+        });
+        expect(run.results[1].locations[0].physicalLocation).toEqual({
+            artifactLocation: { uri: 'other.js' },
+            region: { startLine: 3, startColumn: 8 },
+        });
+    });
+});
+
 describe('OutputFormatter table output', () => {
     test('renders a table row per URL with line:col position', async () => {
         const { logger, lines } = captureLogger();
