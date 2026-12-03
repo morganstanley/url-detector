@@ -451,9 +451,19 @@ Each binary is a self-contained executable that bundles:
 
 **Note**: You need [Bun](https://bun.sh) installed (`bun --version`). The build compiles directly from `src/`, so a separate `npm run build` step is not required.
 
+The release workflow publishes artifacts for release tags on commits in `main`'s history. Each executable includes a CycloneDX SBOM that records its target, SHA-256, Bun runtime, and npm dependencies. A shared `SHA256SUMS` file covers all executables and their SBOMs.
+
+`npm run bump:version` accepts an npm version increment or an exact version. It updates the package, lockfile, Action image tag, and current README examples, then leaves the changes unstaged for review.
+
+```bash
+npm run bump:version -- prerelease --preid beta
+npm run bump:version -- prerelease --preid rc
+npm run bump:version -- 0.1.0
+```
+
 ## GitHub Action
 
-The GitHub Action runs in a Node.js container and installs the CLI from npm at runtime. Set `with.version` each time you use the Action to select the version of `@morgan-stanley/url-detector` to install. [npm package](https://www.npmjs.com/package/@morgan-stanley/url-detector)
+The release workflow builds the standalone Linux x64 CLI from the tagged source and copies it into a prebuilt image. The Action pulls the matching image from GitHub Container Registry. The published image has an image SBOM and includes the executable’s CycloneDX SBOM at `/usr/share/doc/url-detector/sbom.cdx.json`.
 
 ```yaml
 name: URL Detection Scan
@@ -474,9 +484,8 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Run URL Detector
-        uses: morganstanley/url-detector@v0.1.0-beta.6
+        uses: morganstanley/url-detector@v0.1.0-beta.7
         with:
-          version: 0.1.0-beta.6
           scan-patterns: "src/**/*"
           exclude-patterns: "node_modules/**"
           format: "json"
@@ -484,7 +493,9 @@ jobs:
           fail-on-error: true
 ```
 
-Pin the `version` input and the action ref for reproducible scans.
+Pin the Action ref to select the CLI release. Set `with.version` to install an explicit version or dist-tag of `@morgan-stanley/url-detector` from npm at runtime. Set `NPM_CONFIG_REGISTRY` in the Action step's `env` if that install uses an npm mirror. [npm package](https://www.npmjs.com/package/@morgan-stanley/url-detector)
+
+For the first release, make the GHCR package public so other repositories can pull the image. The Action test workflow builds the candidate image from its checkout so it can run before publication.
 
 ### Upload findings to GitHub code scanning
 
@@ -509,9 +520,8 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Generate SARIF report
-        uses: morganstanley/url-detector@v0.1.0-beta.6
+        uses: morganstanley/url-detector@v0.1.0-beta.7
         with:
-          version: 0.1.0-beta.6
           scan-patterns: "src/**/*"
           format: sarif
           output-file: scan-results.sarif
@@ -536,7 +546,7 @@ jobs:
 
 | Input | Description | Default |
 |--------|-------------|---------|
-| `version` | Required version of `@morgan-stanley/url-detector` to install (semver or dist-tag) | — |
+| `version` | Optional npm version or dist-tag of `@morgan-stanley/url-detector` to install at runtime | Bundled CLI |
 | `scan-patterns` | Glob patterns for files to scan (space-separated) | `**/*` |
 | `exclude-patterns` | Glob patterns for files to exclude (space-separated) | `''` |
 | `scan-file` | File containing glob patterns to scan (one per line) | `''` |

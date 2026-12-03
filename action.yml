@@ -2,8 +2,9 @@ name: 'URL Detector'
 description: 'Scans source code and text files for URLs, detecting all discovered URLs using Tree-sitter parsers for accurate URL discovery across 20+ programming languages.'
 inputs:
   version:
-    description: 'Version of @morgan-stanley/url-detector to install and run (semver or dist-tag)'
-    required: true
+    description: 'Optional npm version or dist-tag of @morgan-stanley/url-detector. Defaults to the CLI bundled with the Action'
+    required: false
+    default: ''
   scan-patterns:
     description: 'Glob patterns for files to scan (space-separated, e.g. src/**/*). Leave empty to use the tool default or a configuration file'
     required: false
@@ -62,7 +63,7 @@ inputs:
     default: ''
 runs:
   using: 'docker'
-  image: 'Dockerfile'
+  image: 'docker://ghcr.io/morganstanley/url-detector:0.1.0-beta.7'
   # Inputs are passed positionally, in the same order as declared above;
   # action-entrypoint.sh maps these positions to CLI flags.
   args:

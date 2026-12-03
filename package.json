@@ -1,6 +1,6 @@
 {
   "name": "@morgan-stanley/url-detector",
-  "version": "0.1.0-beta.6",
+  "version": "0.1.0-beta.7",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -15,6 +15,7 @@
     "lint:fix": "eslint . --fix",
     "clean": "rimraf dist",
     "prepack": "node scripts/prune-bundled-grammars.js",
+    "bump:version": "node scripts/bump-version.js",
     "build:exe": "npm run build:exe:all",
     "build:exe:all": "npm run build:exe:linux && npm run build:exe:macos && npm run build:exe:win",
     "prebuild:exe": "node scripts/ensure-grammar-prebuilds.js",

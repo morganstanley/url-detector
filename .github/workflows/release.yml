@@ -1,24 +1,47 @@
-# This workflow will run tests using node and then publish a package to GitHub Packages when a release is created
-# For more information see: https://docs.github.com/en/actions/publishing-packages/publishing-nodejs-packages
-
 name: Release
 
 on:
   release:
     types: [ published ]
-    branches: [ main ]
-    
+
 permissions:
   contents: read
 
 jobs:
+  check_main:
+    runs-on: ubuntu-latest
+    outputs:
+      on_main: ${{ steps.ancestry.outputs.on_main }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tagged commit is in main
+        id: ancestry
+        run: |
+          git rev-parse --verify refs/remotes/origin/main >/dev/null
+          if git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo 'on_main=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'on_main=false' >> "$GITHUB_OUTPUT"
+            echo 'The tagged commit is outside the history of main. Skipping publication.'
+          fi
+
   build:
+    needs: check_main
+    if: needs.check_main.outputs.on_main == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
@@ -26,6 +49,18 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+
+      - name: Verify the release tag and Action image version
+        id: release
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test "$RELEASE_TAG" = "v$version"
+          image="ghcr.io/$GITHUB_REPOSITORY:$version"
+          grep -Fx "  image: 'docker://$image'" action.yml
+          printf 'image=%s\nversion=%s\n' "$image" "$version" >> "$GITHUB_OUTPUT"
+
       - run: npm ci
       - run: npm run build
       - run: npm test
@@ -33,35 +68,56 @@ jobs:
       # Smoke-test the native (Linux) binary produced on this runner: confirm it
       # executes and can load its tree-sitter prebuilds before it ships.
       - run: ./url-detector-linux --help
-      - run: npm install -g npm@latest  # trusted publishing requires later version of npm then in node 22 but we need node 22 for tree-sitter right now
+
+      - name: Prepare the executable SBOMs and image inputs
+        shell: bash
+        run: |
+          npm sbom --omit=dev --package-lock-only --sbom-format=cyclonedx \
+            | node scripts/generate-release-metadata.js "$(bun --version)" \
+              url-detector-linux url-detector-macos url-detector-win.exe
+          sha256sum --check SHA256SUMS
+          mkdir -p .action-binary
+          cp url-detector-linux url-detector-linux.sbom.cdx.json .action-binary/
+
+      - name: Upload the executables, SBOMs, and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            url-detector-linux url-detector-macos url-detector-win.exe \
+            url-detector-linux.sbom.cdx.json url-detector-macos.sbom.cdx.json url-detector-win.exe.sbom.cdx.json \
+            SHA256SUMS
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish the Action image with an SBOM
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.release.outputs.image }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.release.outputs.version }}
+          sbom: true
+          provenance: true
+
+      - name: Verify the published CLI version
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          actual=$(docker run --rm --network none --entrypoint /usr/local/bin/url-detector "ghcr.io/$GITHUB_REPOSITORY@$IMAGE_DIGEST" --version)
+          test "$actual" = "$VERSION"
+
+      - run: npm install -g npm@latest  # trusted publishing requires a newer npm than Node 22 ships
       - run: npm publish --tag latest --provenance --access public
-
-      - name: Upload Linux binary
-        uses: actions/upload-release-asset@e8f9f06c4b078e705bd2ea027f0926603fc9b4d5 # v1.0.2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./url-detector-linux
-          asset_name: url-detector-linux
-          asset_content_type: application/octet-stream
-
-      - name: Upload macOS binary
-        uses: actions/upload-release-asset@e8f9f06c4b078e705bd2ea027f0926603fc9b4d5 # v1.0.2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./url-detector-macos
-          asset_name: url-detector-macos
-          asset_content_type: application/octet-stream
-          
-      - name: Upload Windows binary
-        uses: actions/upload-release-asset@e8f9f06c4b078e705bd2ea027f0926603fc9b4d5 # v1.0.2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./url-detector-win.exe
-          asset_name: url-detector-win.exe
-          asset_content_type: application/octet-stream
