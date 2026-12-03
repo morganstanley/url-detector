@@ -28,7 +28,8 @@ jobs:
         run: |
           package_dir="$RUNNER_TEMP/action-package"
           mkdir -p "$package_dir/@morgan-stanley" .pack-verify
-          pack_info=$(npm pack --json --pack-destination "$package_dir")
+          npm run prepack
+          pack_info=$(npm pack --json --ignore-scripts --pack-destination "$package_dir")
           tarball=$(jq -r '.[0].filename' <<< "$pack_info")
           integrity=$(jq -r '.[0].integrity' <<< "$pack_info")
 
