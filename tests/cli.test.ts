@@ -93,6 +93,33 @@ describe('CLI', () => {
         expect(content).toContain('api.example.com');
     });
 
+    test('prints a SARIF report to stdout with no progress or summary logs', async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            await program.parseAsync(['node', 'url-detector', '--scan', 'sample.js', '--format', 'sarif']);
+
+            expect(log).toHaveBeenCalledTimes(1);
+            const sarif = JSON.parse(log.mock.calls[0][0]);
+            expect(sarif.runs[0].results).toHaveLength(1);
+            expect(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri).toBe('sample.js');
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    test('writes an empty SARIF report when the configured scan finds no URLs', async () => {
+        await fs.promises.writeFile(path.join(tmpDir, '.url-detector.json'), JSON.stringify({ format: 'sarif' }));
+        await fs.promises.writeFile(path.join(tmpDir, 'clean.js'), 'const x = 1;\n');
+        const outFile = path.join(tmpDir, 'results.sarif');
+        await fs.promises.writeFile(outFile, 'previous report');
+
+        await program.parseAsync(['node', 'url-detector', '--scan', 'clean.js', '--output', outFile, '--quiet']);
+
+        const sarif = JSON.parse(await fs.promises.readFile(outFile, 'utf8'));
+        expect(sarif.version).toBe('2.1.0');
+        expect(sarif.runs[0].results).toEqual([]);
+    });
+
     test('loads scan patterns from a patterns file', async () => {
         const patternsFile = path.join(tmpDir, 'patterns.txt');
         await fs.promises.writeFile(patternsFile, 'sample.js\n# a comment line\n\n');

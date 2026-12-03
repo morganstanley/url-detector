@@ -3,8 +3,7 @@ description: 'Scans source code and text files for URLs, detecting all discovere
 inputs:
   version:
     description: 'Version of @morgan-stanley/url-detector to install and run (semver or dist-tag)'
-    required: false
-    default: '0.1.0-beta.4'
+    required: true
   scan-patterns:
     description: 'Glob patterns for files to scan (space-separated, e.g. src/**/*). Leave empty to use the tool default or a configuration file'
     required: false
@@ -34,7 +33,7 @@ inputs:
     required: false
     default: false
   format:
-    description: 'Output format: table, json, csv. Leave empty to use the tool default or a configuration file'
+    description: 'Output format: table, json, csv, sarif. Leave empty to use the tool default or a configuration file'
     required: false
     default: ''
   output-file:

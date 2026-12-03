@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import Table from 'cli-table3';
 import { Logger, NullLogger } from './logger.js';
 import { FileResult } from './urlDetector.js';
@@ -102,6 +103,9 @@ export class OutputFormatter {
                     break;
                 case 'cyclonedx':
                     output = this.formatCycloneDX(results);
+                    break;
+                case 'sarif':
+                    output = this.formatSarif(results);
                     break;
 
                 default:
@@ -277,6 +281,52 @@ export class OutputFormatter {
         };
 
         return JSON.stringify(bom, null, 2);
+    }
+
+    private formatSarif(results: FileResult[]): string {
+        const ruleId = 'url-detected';
+        const cwd = process.cwd();
+        const findings = results.flatMap(({ file, urls }) => {
+            const relativePath = path.relative(cwd, file);
+            const uri = path.isAbsolute(relativePath)
+                ? pathToFileURL(file).href
+                : relativePath.split(path.sep).map(encodeURIComponent).join('/');
+
+            return urls.map(({ url, line, column }) => ({
+                ruleId,
+                level: 'note',
+                message: { text: `Detected URL: ${url}` },
+                locations: [
+                    {
+                        physicalLocation: {
+                            artifactLocation: { uri },
+                            region: { startLine: line, startColumn: column },
+                        },
+                    },
+                ],
+            }));
+        });
+
+        const sarif = {
+            $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+            version: '2.1.0',
+            runs: [
+                {
+                    columnKind: 'utf16CodeUnits',
+                    tool: {
+                        driver: {
+                            name: 'url-detector',
+                            version: packageJson.version,
+                            informationUri: packageJson.homepage,
+                            rules: [{ id: ruleId, shortDescription: { text: 'URL detected in source code' } }],
+                        },
+                    },
+                    results: findings,
+                },
+            ],
+        };
+
+        return JSON.stringify(sarif, null, 2);
     }
 
     private sha256Hex(value: string): string {

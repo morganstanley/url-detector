@@ -19,7 +19,7 @@ jobs:
       - name: Run URL Detector on source files
         uses: ./
         with:
-          version: "0.1.0-beta.4"
+          version: "0.1.0-beta.6"
           scan-patterns: "src/**/*"
           format: "table"
           include-comments: true
@@ -28,7 +28,7 @@ jobs:
       - name: Run URL Detector on examples with JSON output
         uses: ./
         with:
-          version: "0.1.0-beta.4"
+          version: "0.1.0-beta.6"
           scan-patterns: "examples/**/*"
           format: "json"
           output-file: "scan-results.json"
@@ -40,9 +40,21 @@ jobs:
       - name: Run URL Detector with exclude patterns and ignored domains
         uses: ./
         with:
-          version: "0.1.0-beta.4"
+          version: "0.1.0-beta.6"
           scan-patterns: "**/*"
           exclude-patterns: ".git/** node_modules/**"
           ignore-domains: "*.example.com"
           format: "csv"
           results-only: true
+
+      - name: Run URL Detector on examples with SARIF output
+        uses: ./
+        with:
+          version: "0.1.0-beta.6"
+          scan-patterns: "examples/**/*"
+          format: "sarif"
+          output-file: "scan-results.sarif"
+          quiet: true
+
+      - name: Verify SARIF results
+        run: jq -e '.version == "2.1.0" and (.runs[0].results | length > 0)' scan-results.sarif
