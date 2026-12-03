@@ -1,6 +1,7 @@
 .git
 node_modules
 dist
+build
 coverage
 .pack-verify
 *.tgz

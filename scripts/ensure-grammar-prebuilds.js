@@ -17,8 +17,7 @@
 /**
  * Make the native prebuilds resolvable for `bun build --compile`.
  *
- * Two classes of grammar package break the compiled binary, and this script fixes
- * both before the bundle step:
+ * This script prepares grammar packages for the bundle step:
  *
  * 1. Scoped packages (`@tree-sitter-grammars/*`) ship their native addon under a
  *    name that encodes the scoped package
@@ -38,7 +37,10 @@
  *    makes the path statically analyzable so the addon is embedded and loaded
  *    correctly, and flips the package to `"type": "commonjs"`.
  *
- * Both fixes are idempotent and safe to run repeatedly. Run it immediately before
+ * 3. XML's binding calls `node-gyp-build` without a statically analyzable Bun
+ *    branch. Add that branch while preserving its XML and DTD exports.
+ *
+ * These changes are idempotent and safe to run repeatedly. Run it immediately before
  * `bun build --compile`.
  */
 import * as fs from 'fs';
@@ -116,6 +118,15 @@ function ensureCommonjsType(pkgJson) {
     }
 }
 
+function bunPrebuildExport(nodeName) {
+    return [
+        'module.exports =',
+        '  typeof process.versions.bun === "string"',
+        `    ? require(\`../../prebuilds/${'${process.platform}'}-${'${process.arch}'}/${nodeName}\`)`,
+        '    : require("node-gyp-build")(root);',
+    ].join('\n');
+}
+
 /**
  * Rewrites an ESM grammar binding to the CJS form used by the grammars that bun
  * embeds correctly. Idempotent: a binding already in the CJS form is left alone
@@ -136,10 +147,7 @@ function ensureCjsBinding(pkg, nodeName) {
         const cjs = [
             'const root = require("path").join(__dirname, "..", "..");',
             '',
-            'module.exports =',
-            '  typeof process.versions.bun === "string"',
-            `    ? require(\`../../prebuilds/${'${process.platform}'}-${'${process.arch}'}/${nodeName}\`)`,
-            '    : require("node-gyp-build")(root);',
+            bunPrebuildExport(nodeName),
             '',
             'try {',
             '  module.exports.nodeTypeInfo = require("../../src/node-types.json");',
@@ -164,7 +172,20 @@ for (const { pkg, node } of ESM_TLA_GRAMMARS) {
     }
 }
 
+const xmlBinding = path.join(nodeModules, '@tree-sitter-grammars', 'tree-sitter-xml', 'bindings', 'node', 'index.js');
+if (fs.existsSync(xmlBinding)) {
+    const source = fs.readFileSync(xmlBinding, 'utf8');
+    const updated = source.replace(
+        'module.exports = require("node-gyp-build")(root);',
+        bunPrebuildExport('tree-sitter-xml.node'),
+    );
+    if (updated !== source) {
+        fs.writeFileSync(xmlBinding, updated);
+        normalized++;
+    }
+}
+
 process.stdout.write(
     `ensure-grammar-prebuilds: ensured ${created} native prebuild alias(es), ` +
-        `normalized ${normalized} ESM grammar binding(s) to CJS\n`,
+        `prepared ${normalized} grammar binding(s) for Bun\n`,
 );

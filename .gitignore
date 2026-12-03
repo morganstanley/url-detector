@@ -39,6 +39,9 @@ Thumbs.db
 url-detector-linux
 url-detector-macos
 url-detector-win.exe
+url-detector-*.sbom.cdx.json
+SHA256SUMS
+.action-binary/
 
 # Bun build cache
 .bun-cache/

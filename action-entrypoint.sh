@@ -1,8 +1,7 @@
 #!/bin/sh
 # Entrypoint for the URL Detector GitHub Action.
 #
-# Installs the published @morgan-stanley/url-detector package (version taken
-# from the `version` input) and runs its CLI.
+# Runs the bundled CLI by default. An explicit version selects the npm package.
 #
 # Docker container actions receive inputs via runs.args (GitHub only
 # guarantees INPUT_* env vars for inputs whose names contain no dashes).
@@ -11,9 +10,6 @@
 # to CLI flags. Keep the two files in sync if inputs are added or reordered.
 
 set -eu
-
-package="@morgan-stanley/url-detector"
-install_dir="/action"
 
 # Positional inputs (order matches action.yml inputs). ${N-} is safe under
 # set -u and yields an empty string for an unset slot.
@@ -34,26 +30,28 @@ quiet="${14-}"
 config="${15-}"
 
 # --- version -----------------------------------------------------------
+set -- /usr/local/bin/url-detector
 case "$version" in
     '')
-        echo 'error: the version input is required (set with.version in your workflow)' >&2
-        exit 2
         ;;
     *[!A-Za-z0-9._-]*)
         echo "error: version '$version' is not a valid semver or dist-tag" >&2
         exit 2
         ;;
+    *)
+        package="@morgan-stanley/url-detector"
+        install_dir="/action"
+        echo "Installing $package@$version ..."
+        npm install --prefix "$install_dir" --no-audit --no-fund --loglevel=error "$package@$version"
+
+        cli="$install_dir/node_modules/$package/dist/cli.js"
+        if [ ! -f "$cli" ]; then
+            echo "error: $package@$version installed but $cli was not found" >&2
+            exit 2
+        fi
+        set -- node "$cli"
+        ;;
 esac
-
-echo "Installing $package@$version ..."
-npm install --prefix "$install_dir" --no-audit --no-fund --loglevel=error \
-    "$package@$version"
-
-cli="$install_dir/node_modules/$package/dist/cli.js"
-if [ ! -f "$cli" ]; then
-    echo "error: $package@$version installed but $cli was not found" >&2
-    exit 2
-fi
 
 # --- CLI arguments -------------------------------------------------------
 args=""
@@ -146,4 +144,4 @@ fi
 
 # Split space-separated values into CLI arguments and let the CLI expand globs.
 set -f
-exec node "$cli" $args
+exec "$@" $args
