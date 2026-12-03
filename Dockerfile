@@ -3,7 +3,8 @@
 # The image intentionally ships no source and runs no build: at runtime the
 # entrypoint installs the published @morgan-stanley/url-detector package from
 # the npm registry using the required `version` action input, then runs its CLI.
-FROM node:22-slim
+# The Tree-sitter Linux prebuilds need the newer libstdc++ shipped by Trixie.
+FROM node:22-trixie-slim
 
 # Dedicated non-root user plus the directory the package is installed into.
 RUN useradd --create-home --shell /bin/bash url-detector \
