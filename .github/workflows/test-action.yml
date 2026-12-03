@@ -16,6 +16,38 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Serve the npm package built by this run
+        run: |
+          package_dir="$RUNNER_TEMP/action-package"
+          mkdir -p "$package_dir/@morgan-stanley" .pack-verify
+          pack_info=$(npm pack --json --pack-destination "$package_dir")
+          tarball=$(jq -r '.[0].filename' <<< "$pack_info")
+          integrity=$(jq -r '.[0].integrity' <<< "$pack_info")
+
+          # Serve the candidate to the Docker Action on the runner's bridge network.
+          gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+          registry="http://$gateway:4873"
+          jq --arg tarball "$registry/$tarball" --arg integrity "$integrity" '
+            . as $package | {
+              name,
+              "dist-tags": {latest: .version},
+              versions: {(.version): ($package + {dist: {tarball: $tarball, integrity: $integrity}})}
+            }' package.json > "$package_dir/@morgan-stanley/url-detector"
+          python3 -m http.server 4873 --bind "$gateway" --directory "$package_dir" > "$RUNNER_TEMP/action-package.log" 2>&1 &
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "$registry/@morgan-stanley%2furl-detector" > /dev/null
+
+          # Only the Action's package scope uses the fixture registry.
+          printf '@morgan-stanley:registry=%s\n' "$registry" > .pack-verify/action.npmrc
+          echo 'NPM_CONFIG_USERCONFIG=/github/workspace/.pack-verify/action.npmrc' >> "$GITHUB_ENV"
+
       - name: Run URL Detector on source files
         uses: ./
         with:
